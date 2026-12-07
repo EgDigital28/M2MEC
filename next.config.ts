@@ -13,6 +13,9 @@ const nextConfig: NextConfig = {
     "/api/bets/email/payment-reminder": [
       "./node_modules/pdfkit/js/standard-fonts/**",
     ],
+    "/api/financials/deposits/[id]/confirmation": [
+      "./node_modules/pdfkit/js/standard-fonts/**",
+    ],
     // Read from disk at runtime, so the tracer cannot see them in the bundle.
     // Without these the composer falls back to next/og's single regular face
     // and every bold weight in a template renders thin. Every route that
