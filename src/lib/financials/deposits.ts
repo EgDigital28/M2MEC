@@ -65,6 +65,19 @@ export type CapitalDeposit = {
   } | null;
 };
 
+/** One payment confirmation email sent for a deposit; a deposit can have several. */
+export type DepositConfirmationSend = {
+  id: string;
+  deposit_id: string;
+  recipients: string[];
+  attachment: string | null;
+  sent_at: string;
+  profiles?: { email: string | null; display_name: string | null } | null;
+};
+
+export const DEPOSIT_CONFIRMATION_COLUMNS =
+  "id, deposit_id, recipients, attachment, sent_at, profiles!deposit_confirmation_sends_sent_by_fkey(email, display_name)";
+
 export const DEPOSIT_COLUMNS =
   "id, profile_id, kind, method, group_id, deposited_on, amount, description, created_at, profiles!capital_deposits_profile_id_fkey(id, email, display_name, report_alias)";
 

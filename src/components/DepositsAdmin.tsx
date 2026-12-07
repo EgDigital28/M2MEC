@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { formatCurrencyWhole } from "@/lib/bets/calculations";
 import {
   DEPOSIT_KIND_LABELS,
@@ -11,6 +11,7 @@ import {
   formatDepositDate,
   sumDeposits,
   type CapitalDeposit,
+  type DepositConfirmationSend,
   type DepositKind,
 } from "@/lib/financials/deposits";
 import type { EquityStake } from "@/lib/financials/types";
@@ -37,6 +38,32 @@ const field =
   "h-11 w-full rounded-lg border border-border bg-background px-3 text-sm outline-none focus:border-accent";
 const labelClass = "text-[10px] font-semibold uppercase tracking-widest text-muted";
 
+/** "Dec 7" or, with time, "Dec 7, 2026, 9:14 AM ET", in Eastern. */
+function formatSentAt(value: string, withTime = false) {
+  const formatted = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    month: "short",
+    day: "numeric",
+    ...(withTime ? { year: "numeric" as const, hour: "numeric" as const, minute: "2-digit" as const } : {}),
+  }).format(new Date(value));
+  return withTime ? `${formatted} ET` : formatted;
+}
+
+function ConfirmationHistory({ sends }: { sends: DepositConfirmationSend[] }) {
+  return (
+    <ul className="space-y-1 text-xs text-muted">
+      {sends.map((send) => (
+        <li key={send.id}>
+          <span className="text-foreground">{formatSentAt(send.sent_at, true)}</span> · to{" "}
+          {send.recipients.join(", ")}
+          {send.profiles ? ` · by ${send.profiles.display_name?.trim() || send.profiles.email}` : ""}
+          {send.attachment ? ` · ${send.attachment}` : ""}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 type OutstandingRow = { key: string; label: string; due: number };
 
 type SectionProps = {
@@ -50,6 +77,10 @@ type SectionProps = {
   onCreate: (form: FormState) => Promise<boolean>;
   onSave: (id: string, form: FormState) => Promise<boolean>;
   onDelete: (row: CapitalDeposit) => Promise<void>;
+  /** When given, each row gets a "Send email" action that confirms that payment. */
+  onConfirm?: (row: CapitalDeposit) => void;
+  /** Confirmations already sent, newest first, keyed by deposit id. */
+  confirmations?: Map<string, DepositConfirmationSend[]>;
 };
 
 function DepositSection({
@@ -63,10 +94,13 @@ function DepositSection({
   onCreate,
   onSave,
   onDelete,
+  onConfirm,
+  confirmations,
 }: SectionProps) {
   const [form, setForm] = useState<FormState>(emptyForm(kind));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<FormState>(emptyForm(kind));
+  const [historyId, setHistoryId] = useState<string | null>(null);
 
   const total = useMemo(() => sumDeposits(rows), [rows]);
 
@@ -308,7 +342,8 @@ function DepositSection({
                     </td>
                   </tr>
                 ) : (
-                  <tr key={row.id} className="border-b border-border/60">
+                  <Fragment key={row.id}>
+                  <tr className="border-b border-border/60">
                     <td className="px-3 py-2 font-medium">{depositPersonLabel(row)}</td>
                     <td className="px-3 py-2 text-muted">
                       {formatDepositDate(row.deposited_on)}
@@ -321,6 +356,17 @@ function DepositSection({
                     </td>
                     <td className="px-3 py-2 text-muted">{row.description ?? "—"}</td>
                     <td className="px-3 py-2 text-right">
+                      {confirmations?.get(row.id)?.length ? (
+                        <button
+                          type="button"
+                          onClick={() => setHistoryId(historyId === row.id ? null : row.id)}
+                          title="Show every confirmation sent for this payment"
+                          className="mr-3 text-xs text-emerald-300 hover:text-emerald-200"
+                        >
+                          Sent {formatSentAt(confirmations.get(row.id)![0].sent_at)}
+                          {confirmations.get(row.id)!.length > 1 ? ` (${confirmations.get(row.id)!.length})` : ""}
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => {
@@ -339,6 +385,16 @@ function DepositSection({
                       >
                         Edit
                       </button>
+                      {onConfirm ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onConfirm(row)}
+                          className="ml-3 text-xs text-muted hover:text-foreground disabled:opacity-50"
+                        >
+                          Send email
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         disabled={busy}
@@ -349,6 +405,15 @@ function DepositSection({
                       </button>
                     </td>
                   </tr>
+                  {historyId === row.id && confirmations?.get(row.id)?.length ? (
+                    <tr className="border-b border-border/60 bg-surface/40">
+                      <td colSpan={6} className="px-3 py-3">
+                        <p className={`${labelClass} mb-2`}>Payment confirmations sent</p>
+                        <ConfirmationHistory sends={confirmations.get(row.id)!} />
+                      </td>
+                    </tr>
+                  ) : null}
+                  </Fragment>
                 ),
               )
             )}
@@ -367,6 +432,30 @@ export function DepositsAdmin() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<CapitalDeposit | null>(null);
+  const [confirmTo, setConfirmTo] = useState("");
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [confirmSending, setConfirmSending] = useState(false);
+  const [sends, setSends] = useState<DepositConfirmationSend[]>([]);
+
+  const confirmations = useMemo(() => {
+    const byDeposit = new Map<string, DepositConfirmationSend[]>();
+    for (const send of sends) byDeposit.set(send.deposit_id, [...(byDeposit.get(send.deposit_id) ?? []), send]);
+    return byDeposit;
+  }, [sends]);
+
+  // Confirmation history is extra: if it fails to load the deposits still show.
+  const loadSends = useCallback(async () => {
+    try {
+      const response = await fetch("/api/financials/deposits/confirmations");
+      if (!response.ok) return;
+      const data = (await response.json()) as { sends?: DepositConfirmationSend[] };
+      setSends(data.sends ?? []);
+    } catch {
+      // Leave the history as it was.
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -417,7 +506,8 @@ export function DepositsAdmin() {
 
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadSends();
+  }, [load, loadSends]);
 
   async function create(form: FormState) {
     setBusy(true);
@@ -521,6 +611,57 @@ export function DepositsAdmin() {
     .filter((row) => row.due > 0)
     .sort((a, b) => b.due - a.due);
 
+  function openConfirmation(row: CapitalDeposit) {
+    setConfirming(row);
+    setConfirmTo(row.profiles?.email ?? "");
+    setConfirmError(null);
+    setNotice(null);
+  }
+
+  /** Emails a payment confirmation; the server reads the payment details from the stored row. */
+  async function sendConfirmation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!confirming) return;
+
+    if (!confirmTo.trim()) {
+      setConfirmError("Enter at least one email address.");
+      return;
+    }
+
+    setConfirmSending(true);
+    setConfirmError(null);
+
+    try {
+      const response = await fetch(`/api/financials/deposits/${confirming.id}/confirmation`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to: confirmTo }),
+      });
+      const data = (await response.json()) as {
+        error?: string;
+        recipientCount?: number;
+        attachment?: string;
+        send?: DepositConfirmationSend | null;
+      };
+
+      if (!response.ok) {
+        setConfirmError(data.error ?? "Could not send the payment confirmation.");
+        return;
+      }
+
+      if (data.send) setSends((current) => [data.send!, ...current]);
+
+      setNotice(
+        `Sent the payment confirmation for ${depositPersonLabel(confirming)}'s ${formatCurrencyWhole(Number(confirming.amount))} payment on ${formatDepositDate(confirming.deposited_on)} (${data.attachment ?? "summary"} attached) to ${data.recipientCount ?? 0} recipient(s).`,
+      );
+      setConfirming(null);
+    } catch {
+      setConfirmError("Network error while sending the payment confirmation.");
+    } finally {
+      setConfirmSending(false);
+    }
+  }
+
   const shared = { users, groups, busy, onCreate: create, onSave: save, onDelete: remove };
 
   return (
@@ -528,6 +669,11 @@ export function DepositsAdmin() {
       {error ? (
         <p role="alert" className="rounded-xl border border-red-400/30 p-4 text-sm text-red-300">
           {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-4 text-sm text-emerald-300">
+          {notice}
         </p>
       ) : null}
 
@@ -542,6 +688,8 @@ export function DepositsAdmin() {
         kind="ancillary"
         blurb="Money in that belongs to neither pool. Tracked here but it does not affect ownership or equity."
         rows={deposits.filter((row) => row.kind === "ancillary")}
+        onConfirm={openConfirmation}
+        confirmations={confirmations}
         {...shared}
       />
 
@@ -552,6 +700,77 @@ export function DepositsAdmin() {
         outstanding={outstanding}
         {...shared}
       />
+
+      {confirming ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="payment-confirmation-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !confirmSending) setConfirming(null);
+          }}
+        >
+          <form
+            onSubmit={(event) => void sendConfirmation(event)}
+            className="w-full max-w-sm rounded-2xl border border-border bg-surface-elevated p-5 shadow-xl"
+          >
+            <h3 id="payment-confirmation-title" className="text-sm font-semibold">
+              Payment confirmation
+            </h3>
+            <p className="mt-1 text-xs text-muted">
+              {depositPersonLabel(confirming)} · {formatCurrencyWhole(Number(confirming.amount))} ·{" "}
+              {depositMethodLabel(confirming.method)} · {formatDepositDate(confirming.deposited_on)}
+            </p>
+
+            <p className="mt-2 text-xs text-muted">
+              {depositPersonLabel(confirming)}&apos;s summary is built and attached as a PDF.
+            </p>
+            {confirmations.get(confirming.id)?.length ? (
+              <div className="mt-3 rounded-lg border border-border p-3">
+                <p className={`${labelClass} mb-2`}>Already sent</p>
+                <ConfirmationHistory sends={confirmations.get(confirming.id)!} />
+              </div>
+            ) : null}
+
+            <label htmlFor="payment-confirmation-to" className={`${labelClass} mt-4 block`}>
+              To
+            </label>
+            <input
+              id="payment-confirmation-to"
+              type="text"
+              autoFocus
+              value={confirmTo}
+              onChange={(event) => {
+                setConfirmTo(event.target.value);
+                setConfirmError(null);
+              }}
+              placeholder="email@example.com, another@example.com"
+              className={`${field} mt-1.5`}
+            />
+            <p className="mt-1.5 text-xs text-muted">Comma-separated recipients.</p>
+            {confirmError ? <p className="mt-2 text-xs text-red-300">{confirmError}</p> : null}
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirming(null)}
+                disabled={confirmSending}
+                className="rounded-full border border-border px-3.5 py-1.5 text-xs font-semibold disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={confirmSending}
+                className="rounded-full bg-foreground px-3.5 py-1.5 text-xs font-semibold text-background disabled:opacity-60"
+              >
+                {confirmSending ? "Sending..." : "Send confirmation"}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
     </div>
   );
 }
