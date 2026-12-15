@@ -143,6 +143,7 @@ export async function POST(request: Request) {
       recipients,
       sentById: auth.profile.id,
       playCount: 0,
+      amount,
       contextDate: dueDate,
     });
   } catch (logError) {
