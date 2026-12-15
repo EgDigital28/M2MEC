@@ -18,6 +18,8 @@ export type BetEmailSendRow = {
   sent_at: string;
   sent_on_date: string;
   play_count: number;
+  /** What a payment reminder or past due notice asked for; null otherwise. */
+  amount: number | null;
   context_date: string | null;
   context_week_end: string | null;
   is_automated: boolean;
@@ -30,6 +32,8 @@ export type BetEmailSendBatch = {
   sent_at: string;
   sent_on_date: string;
   play_count: number;
+  /** What a payment reminder or past due notice asked for; null otherwise. */
+  amount: number | null;
   context_date: string | null;
   context_week_end: string | null;
   sent_by_email: string | null;

@@ -20,6 +20,8 @@ type LogBetEmailSendsInput = {
   /** Null for scheduled sends, which have no signed-in admin. */
   sentById: string | null;
   playCount: number;
+  /** Payment reminders and past due notices only. */
+  amount?: number;
   contextDate?: string | null;
   contextWeekEnd?: string | null;
   sentOnDate?: string;
@@ -40,6 +42,7 @@ export async function logBetEmailSends({
   recipients,
   sentById,
   playCount,
+  amount,
   contextDate = null,
   contextWeekEnd = null,
   sentOnDate = getTodayDateString(),
@@ -59,6 +62,7 @@ export async function logBetEmailSends({
     play_count: playCount,
     context_date: contextDate,
     context_week_end: contextWeekEnd,
+    ...(amount === undefined ? {} : { amount }),
     ...(sentAt ? { sent_at: sentAt } : {}),
   }));
 
@@ -159,6 +163,7 @@ export async function fetchBetEmailSendHistory(limit = 50) {
       sent_at: row.sent_at,
       sent_on_date: row.sent_on_date,
       play_count: row.play_count,
+      amount: row.amount == null ? null : Number(row.amount),
       context_date: row.context_date,
       context_week_end: row.context_week_end,
       sent_by_email: null,
