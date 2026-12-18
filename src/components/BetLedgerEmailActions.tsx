@@ -64,6 +64,15 @@ function duplicateConfirmMessage(emailType: BetEmailType, duplicates: { email: s
   return `${label} was already sent today to:\n${lines.join("\n")}\n\nSend again anyway?`;
 }
 
+type OwedSummary = {
+  totalDue: number;
+  nextInstallment: { date: string; amount: number } | null;
+  text: string | null;
+};
+
+const wholeDollars = (value: number) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(value);
+
 export function BetLedgerEmailActions({ entries }: BetLedgerEmailActionsProps) {
   const [to, setTo] = useState("");
   const [sendingAction, setSendingAction] = useState<LedgerEmailAction | null>(null);
@@ -77,6 +86,7 @@ export function BetLedgerEmailActions({ entries }: BetLedgerEmailActionsProps) {
   const [reminderDate, setReminderDate] = useState("");
   const [reminderPastDue, setReminderPastDue] = useState(false);
   const [reminderError, setReminderError] = useState<string | null>(null);
+  const [owed, setOwed] = useState<OwedSummary | "loading" | "error">("loading");
   const [migrationRequired, setMigrationRequired] = useState(false);
 
   const openPlays = useMemo(
@@ -341,6 +351,11 @@ export function BetLedgerEmailActions({ entries }: BetLedgerEmailActionsProps) {
                 setReminderError(null);
                 setReminderDate(getTodayDateString());
                 setReminderOpen(true);
+                setOwed("loading");
+                fetch("/api/bets/email/payment-reminder")
+                  .then((response) => (response.ok ? response.json() : Promise.reject()))
+                  .then((data: OwedSummary) => setOwed(data))
+                  .catch(() => setOwed("error"));
               }}
               disabled={sending || !to.trim()}
               className={secondaryButtonClassName}
@@ -374,6 +389,45 @@ export function BetLedgerEmailActions({ entries }: BetLedgerEmailActionsProps) {
                 To {to.trim()}. I4-SB&apos;s summary is built and attached as a PDF.{" "}
                 {reminderPastDue ? "Was due by 5:00 PM ET on the date below." : "Due by 5:00 PM ET on the date below."}
               </p>
+
+              <div className="mt-4 rounded-xl border border-border bg-surface px-3 py-2.5 text-xs">
+                {owed === "loading" ? (
+                  <p className="text-muted">Loading what&apos;s due…</p>
+                ) : owed === "error" ? (
+                  <p className="text-red-300">Could not load what&apos;s due.</p>
+                ) : owed.totalDue <= 0 ? (
+                  <p className="text-muted">Nothing is due on I4-SB&apos;s summary.</p>
+                ) : (
+                  <>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted">Total due</span>
+                      <span className="font-mono font-semibold">{wholeDollars(owed.totalDue)}</span>
+                    </div>
+                    {owed.nextInstallment ? (
+                      <div className="mt-1 flex justify-between gap-3">
+                        <span className="text-muted">Next installment</span>
+                        <span className="font-mono font-semibold">
+                          {wholeDollars(owed.nextInstallment.amount)} · {formatReminderDate(owed.nextInstallment.date)}
+                        </span>
+                      </div>
+                    ) : null}
+                    {owed.text ? <p className="mt-2 text-muted">{owed.text}</p> : null}
+                    {owed.nextInstallment && !reminderPastDue ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReminderAmount(owed.nextInstallment!.amount.toLocaleString("en-US"));
+                          setReminderDate(owed.nextInstallment!.date);
+                          setReminderError(null);
+                        }}
+                        className="mt-2 font-semibold text-accent hover:underline"
+                      >
+                        Use next installment
+                      </button>
+                    ) : null}
+                  </>
+                )}
+              </div>
 
               <label htmlFor="payment-reminder-amount" className="mt-4 block text-xs font-medium text-muted">
                 {reminderPastDue ? "Amount past due" : "Amount due"}

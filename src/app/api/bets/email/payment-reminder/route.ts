@@ -12,6 +12,8 @@ import {
 } from "@/lib/email/payment-reminder";
 import { getResendClient, getResendFromEmail, parseEmailRecipients } from "@/lib/email/utils";
 import { buildIndividualPdf } from "@/lib/reports/individual-pdf-file";
+import { loadIndividualReport } from "@/lib/reports/individual-report";
+import { describeAmountDue } from "@/lib/reports/payment-schedule";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -23,6 +25,48 @@ export const maxDuration = 60;
  * means choosing who from the button, not changing how the email is built.
  */
 const REMINDER_REPORT_ALIAS = "I4-SB";
+
+/**
+ * What the person's summary says is owed, for the reminder box: the total due
+ * by year end, the next suggested instalment, and the summary's own sentence.
+ * Figures come from the same report the attached PDF is built from.
+ */
+export async function GET() {
+  const auth = await requireMinimumTier("admin");
+
+  if ("error" in auth) {
+    return NextResponse.json(
+      { error: auth.error === "unauthenticated" ? "Sign in required." : "Admin access required." },
+      { status: auth.error === "unauthenticated" ? 401 : 403 },
+    );
+  }
+
+  const supabase = await createClient();
+  const { data: person, error: personError } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("report_alias", REMINDER_REPORT_ALIAS)
+    .maybeSingle();
+
+  if (personError || !person) {
+    return NextResponse.json({ error: `Could not find ${REMINDER_REPORT_ALIAS}.` }, { status: 404 });
+  }
+
+  const report = await loadIndividualReport(person.id);
+
+  if (!report) {
+    return NextResponse.json({ error: `Could not find ${REMINDER_REPORT_ALIAS}.` }, { status: 404 });
+  }
+
+  const totalDue = report.netPosition < 0 ? -report.netPosition : 0;
+  const next = report.paymentSchedule[0] ?? null;
+
+  return NextResponse.json({
+    totalDue,
+    nextInstallment: next ? { date: next.date, amount: next.amount } : null,
+    text: totalDue > 0 ? describeAmountDue(totalDue, report.fin.expenses.currentYear, report.paymentSchedule) : null,
+  });
+}
 
 /**
  * Sends a payment reminder: the amount due by 5pm ET on the chosen date (today
