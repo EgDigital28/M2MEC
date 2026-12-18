@@ -8,7 +8,7 @@ import {
 import { formatPct } from "@/lib/financials/fin-summary";
 import { formatReconciliationDate } from "@/lib/financials/reconciliations";
 import { reportFileName } from "@/lib/reports/file-name";
-import { describePaymentSchedule } from "@/lib/reports/payment-schedule";
+import { describeAmountDue } from "@/lib/reports/payment-schedule";
 import { IndividualPdf, type IndividualPdfData, type IndividualPdfSection, type Tone } from "@/lib/reports/individual-pdf";
 import { loadIndividualReport } from "@/lib/reports/individual-report";
 
@@ -162,7 +162,7 @@ export async function buildIndividualPdf(id: string) {
 
   if (report.netPosition < 0) {
     notes.push(
-      `${formatCurrencyWhole(-report.netPosition)} due by 31 December ${fin.expenses.currentYear} to bring this to zero. ${describePaymentSchedule(report.paymentSchedule)}`,
+      describeAmountDue(-report.netPosition, fin.expenses.currentYear, report.paymentSchedule),
     );
   }
 

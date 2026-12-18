@@ -126,3 +126,11 @@ export function describePaymentSchedule(schedule: ScheduledPayment[]) {
 
   return `Suggested: ${schedule.length} weekly payments of ${money(first.amount)} each ${day}, from ${formatScheduleDate(first.date)} to ${formatScheduleDate(last.date)}${tail}.`;
 }
+
+/**
+ * The summary's amount-due sentence, word for word. The PDF prints it and the
+ * payment reminder box shows it, so both come from here.
+ */
+export function describeAmountDue(totalDue: number, year: number, schedule: ScheduledPayment[]) {
+  return `${money(totalDue)} due by 31 December ${year} to bring this to zero. ${describePaymentSchedule(schedule)}`;
+}
