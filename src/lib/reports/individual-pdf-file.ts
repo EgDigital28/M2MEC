@@ -164,8 +164,6 @@ export async function buildIndividualPdf(id: string) {
     notes.push(
       describeAmountDue(-report.netPosition, fin.expenses.currentYear, report.paymentSchedule),
     );
-  } else {
-    notes.push(`Nothing is due by 31 December ${fin.expenses.currentYear}.`);
   }
 
   if (investor && investor.amountDue > 0) {
