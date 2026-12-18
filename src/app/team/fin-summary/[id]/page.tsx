@@ -169,11 +169,15 @@ export default async function IndividualSummaryPage({
                 due by 31 December {fin.expenses.currentYear} to bring this to
                 zero. {describePaymentSchedule(paymentSchedule)}
               </li>
-            ) : null}
+            ) : (
+              <li className="text-muted">
+                2) Nothing is due by 31 December {fin.expenses.currentYear}.
+              </li>
+            )}
 
             {investor && investor.amountDue > 0 ? (
               <li className="text-muted">
-                {netPosition < 0 ? "3)" : "2)"}{" "}
+                3){" "}
                 {formatCurrencyWhole(investor.amountDue)} of the allocation is
                 still unfunded. Paying it in full would move this to{" "}
                 <span
