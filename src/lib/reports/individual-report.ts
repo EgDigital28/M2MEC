@@ -76,7 +76,11 @@ export async function loadIndividualReport(id: string) {
   const ancillaryTotal = depositTotal("ancillary");
   const capitalDeposited = investor?.deposit ?? 0;
   const forecastPl = investor ? (fin.shortfallByInvestor.get(investor.key) ?? 0) : 0;
-  const netPosition = capitalDeposited + forecastPl + ancillaryTotal;
+  // Whole dollars, as every figure is shown. The forecast carries cents, so a
+  // deposit that exactly covers the displayed shortfall could otherwise leave
+  // a few cents negative: a red "-$0" and a note asking for a $0 payment.
+  // Adding 0 turns Math.round's -0 into 0.
+  const netPosition = Math.round(capitalDeposited + forecastPl + ancillaryTotal) + 0;
 
   return {
     fin,
